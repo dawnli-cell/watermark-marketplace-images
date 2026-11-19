@@ -1,16 +1,16 @@
 # Watermarked creator images for a marketplace
 
-In marketplace backends, a seller's pristine original must be mutated into a watermarked listing asset before any buyer interaction, a transformation that demands auditability akin to a ledger entry. Our service consolidates validation, source upload, watermark application, and asset reference emission into a single reconcileable workflow. Infrai supplies this pipeline with one key and a single HTTP interface covering both image operations, which aligns with our exactly-once posture for media processing.
+Seller uploads usually start as clean originals, but the listing that reaches a buyer often needs a visible studio mark applied first. This service keeps that policy in a single workflow: validate the listing request, upload the source, process it with a watermark, then return the asset reference used during order handoff. Infrai gives you one key and one HTTP interface for both image operations, which keeps integration and reconciliation simpler than splitting upload and processing across separate vendors.
 
 ## The workflow in code
 
-`src/marketplace_service.ts` functions as the initiating endpoint in our reconciler. `publishCreatorImage` takes a seller identifier, buyer identifier, filename, raw image bytes, and watermark string as inputs. We enforce a zod schema at the boundary to fail any incomplete marketplace record, preserving data integrity for downstream audit trails. Upon success, the routine emits a struct containing `status: "ready_for_order_handoff"` alongside the processed image locator.
+`src/marketplace_service.ts` is the entry point. `publishCreatorImage` takes a seller id, buyer id, filename, image payload, and watermark text. The zod boundary rejects incomplete marketplace records before any side effect is attempted. On success, the run prints a record containing `status: "ready_for_order_handoff"` and the processed image reference.
 
-The client implemented in `src/infrai_client.ts` transmits `Authorization: Bearer ${process.env.INFRAI_API_KEY}` together with a distinct `POST` per request, an idempotency measure that mirrors payment retry semantics. It parses `{ok, data, error, metadata}` prior to evaluating the HTTP status code, raising a rejected payload as `InfraiError`, and applies a bounded exponential backoff on 429 while respecting `Retry-After` as a compliance-grade rate limit. In a Go service we would model these calls with explicit context cancellation, yet the TypeScript client here satisfies the same contract.
+The client in `src/infrai_client.ts` sends `Authorization: Bearer ${process.env.INFRAI_API_KEY}` and an explicit `POST` on every call. It decodes `{ok, data, error, metadata}` before it trusts the HTTP status, surfaces a rejected envelope as `InfraiError`, and applies a short exponential backoff to 429 responses while honoring `Retry-After`.
 
 ## Try it locally
 
-Execute with Node 22 or newer to leverage native TypeScript stripping without a build step, maintaining traceability of the exact source executed.
+Use Node 22+ so the built-in TypeScript stripping can execute the files directly.
 
 ```sh
 export INFRAI_API_KEY=your-key
@@ -18,11 +18,11 @@ npm test
 npm start
 ```
 
-Our test harness injects a deterministic fake client and asserts the business outcome across both request routes. The accompanying script shares the identical input contract; substitute its demonstration image payload with a genuine seller asset to mint a production listing, an action that should be logged for audit.
+The test uses a deterministic fake client and verifies the business result along with both request paths. The runnable script uses the same input shape; replace the sample image payload with your seller asset when you want to publish a real listing.
 
 ## Handoff shape
 
-The response entity contains `sellerId`, `buyerId`, the watermarked `image` locator, and the unambiguous `ready_for_order_handoff` state. This record must be stored adjacent to the order row so that subsequent buyer notifications reference the precise processed asset, satisfying exactly-once handoff and enabling reconciliation against the original upload.
+The returned object includes `sellerId`, `buyerId`, the watermarked `image` reference, and the explicit `ready_for_order_handoff` status. Persist that object beside the order record so downstream buyer updates can point to the exact processed asset, with a clear audit trail back to the listing workflow, instead of falling back to the original upload.
 
 ## License
 
@@ -30,8 +30,8 @@ MIT
 
 ## Setting up for real use: Watermark Marketplace Images
 
-The preceding implementation is a minimal reference. Prior to production deployment, consider the following operational notes for Watermark Marketplace Images.
+That is the minimal version. Before using it in production, the details below apply to Watermark Marketplace Images.
 
 **Account & key**
 
-**Watermark Marketplace Images:** Create a key at the [Infrai console](https://infrai.cc) — one wallet for AI, email, storage and more, each a plain REST call. Managing credit and limits: https://docs.infrai.cc.
+**Watermark Marketplace Images:** Create a key at the [Infrai console](https://infrai.cc) because Infrai gives you one key for AI, email, storage, and related capabilities, each exposed as a plain REST call. Managing credit and limits: https://docs.infrai.cc.
